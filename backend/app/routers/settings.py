@@ -8,7 +8,8 @@ import httpx
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, delete
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
@@ -49,14 +50,19 @@ async def _get_or_create_row(db: AsyncSession) -> AppSettings:
 @router.get("", response_model=SettingsStatus)
 async def get_settings_status(db: AsyncSession = Depends(get_db)) -> SettingsStatus:
     row = await _get_row(db)
-    if row is None or not row.github_token_encrypted:
-        return SettingsStatus(configured=False)
-    token = try_decrypt_token(row.github_token_encrypted)
-    if token is None:
-        # SECRET_KEY changed since the PAT was saved — the stored token is
-        # unrecoverable, so present as unconfigured and let the user re-enter it.
-        return SettingsStatus(configured=False)
-    return SettingsStatus(configured=True, valid=None, login=row.github_login, masked_hint=_mask(token))
+    if row is not None and row.github_token_encrypted is not None:
+        if row.github_token_encrypted == "":
+            return SettingsStatus(configured=False)
+        token = try_decrypt_token(row.github_token_encrypted)
+        if token is None:
+            # SECRET_KEY changed since the PAT was saved — the stored token is
+            # unrecoverable, so present as unconfigured and let the user re-enter it.
+            return SettingsStatus(configured=False)
+        return SettingsStatus(configured=True, valid=None, login=row.github_login, masked_hint=_mask(token))
+    env_token = get_settings().github_token
+    if env_token and env_token.strip():
+        return SettingsStatus(configured=True, valid=None, login=None, masked_hint=_mask(env_token.strip()))
+    return SettingsStatus(configured=False)
 
 
 @router.put("", response_model=SettingsStatus)
@@ -80,33 +86,41 @@ async def update_settings(body: SettingsUpdate, db: AsyncSession = Depends(get_d
 @router.post("/validate", response_model=SettingsStatus)
 async def validate_settings(db: AsyncSession = Depends(get_db)) -> SettingsStatus:
     row = await _get_row(db)
-    if row is None or not row.github_token_encrypted:
+    token: str | None = None
+    if row is not None and row.github_token_encrypted is not None:
+        if row.github_token_encrypted == "":
+            raise HTTPException(status_code=400, detail="No GitHub token configured yet")
+        token = try_decrypt_token(row.github_token_encrypted)
+        if token is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Stored token can't be decrypted (SECRET_KEY changed) — re-enter your PAT.",
+            )
+    else:
+        env_token = get_settings().github_token
+        if env_token and env_token.strip():
+            token = env_token.strip()
+    if not token:
         raise HTTPException(status_code=400, detail="No GitHub token configured yet")
-
-    token = try_decrypt_token(row.github_token_encrypted)
-    if token is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Stored token can't be decrypted (SECRET_KEY changed) — re-enter your PAT.",
-        )
     try:
         async with GitHubClient(token) as client:
             user = await client.get_authenticated_user()
     except Exception:
-        return SettingsStatus(configured=True, valid=False, login=row.github_login, masked_hint=_mask(token))
+        return SettingsStatus(configured=True, valid=False, login=row.github_login if row else None, masked_hint=_mask(token))
 
-    row.github_login = user.get("login")
-    await db.commit()
-    return SettingsStatus(configured=True, valid=True, login=row.github_login, masked_hint=_mask(token))
+    login = user.get("login")
+    if row is not None:
+        row.github_login = login
+        await db.commit()
+    return SettingsStatus(configured=True, valid=True, login=login, masked_hint=_mask(token))
 
 
 @router.delete("", response_model=SettingsStatus)
 async def remove_token(db: AsyncSession = Depends(get_db)):
-    row = await _get_row(db)
-    if row:
-        row.github_token_encrypted = None
-        row.github_login = None
-        await db.commit()
+    row = await _get_or_create_row(db)
+    row.github_token_encrypted = ""
+    row.github_login = None
+    await db.commit()
     audit.warning("GitHub credential removed")
     return SettingsStatus(configured=False)
 
@@ -118,7 +132,12 @@ async def get_providers(settings=Depends(effective_settings)):
 
 @router.put("/providers")
 async def update_providers(body: ProviderUpdate, db: AsyncSession = Depends(get_db)):
-    await db.execute(insert(ProviderSettings).values(id=1, encrypted_payload=encrypt_token("{}"))
+    bind = getattr(db, "bind", None)
+    dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
+    if dialect_name is None:
+        dialect_name = "sqlite" if get_settings().database_url.strip().startswith("sqlite") else "postgresql"
+    insert_fn = sqlite_insert if dialect_name == "sqlite" else pg_insert
+    await db.execute(insert_fn(ProviderSettings).values(id=1, encrypted_payload=encrypt_token("{}"))
                      .on_conflict_do_nothing(index_elements=["id"]))
     row = (await db.execute(select(ProviderSettings).where(ProviderSettings.id == 1).with_for_update())).scalar_one()
     overrides = decode_overrides(row)

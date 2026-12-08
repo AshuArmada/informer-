@@ -38,21 +38,12 @@ function Wait-Service {
 
 Push-Location $root
 try {
-    foreach ($command in @('docker', 'node', 'npm.cmd')) {
+    foreach ($command in @('node', 'npm.cmd')) {
         if (-not (Get-Command $command -ErrorAction SilentlyContinue)) {
             throw "Missing $command. Install the prerequisites listed in README.md."
         }
     }
     Invoke-Checked 'node' @('-e', "const [a,b]=process.versions.node.split('.').map(Number); if (!((a===20 && b>=19) || (a===22 && b>=12) || a>22)) { console.error('Vite requires Node 20.19+ or 22.12+.'); process.exit(1); }")
-    $dockerReady = $false
-    try {
-        & docker info --format '{{.ServerVersion}}' *> $null
-        $dockerReady = $LASTEXITCODE -eq 0
-    } catch { $dockerReady = $false }
-    if (-not $dockerReady) {
-        throw 'Docker is not running. Start Docker Desktop, wait until it is ready, and run this script again.'
-    }
-    Invoke-Checked 'docker' @('compose', 'version')
 
     foreach ($port in @(8000, 5173)) {
         $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
@@ -111,8 +102,27 @@ try {
     }
 
     Set-Location $root
-    Write-Host 'Starting PostgreSQL and Adminer...'
-    Invoke-Checked 'docker' @('compose', 'up', '-d', '--wait', '--wait-timeout', '120', 'db', 'adminer')
+    $envLines = Get-Content -LiteralPath $envPath
+    $dbLine = ($envLines | Where-Object { $_ -match '^\s*DATABASE_URL\s*=' } | Select-Object -Last 1)
+    $usesPostgres = $dbLine -match '^\s*DATABASE_URL\s*=\s*postgres'
+    if ($usesPostgres) {
+        if (-not (Get-Command 'docker' -ErrorAction SilentlyContinue)) {
+            throw 'DATABASE_URL uses PostgreSQL, but Docker is not installed.'
+        }
+        $dockerReady = $false
+        try {
+            & docker info --format '{{.ServerVersion}}' *> $null
+            $dockerReady = $LASTEXITCODE -eq 0
+        } catch { $dockerReady = $false }
+        if (-not $dockerReady) {
+            throw 'Docker is not running. Start Docker Desktop or switch DATABASE_URL to sqlite+aiosqlite:///./informer.db.'
+        }
+        Invoke-Checked 'docker' @('compose', 'version')
+        Write-Host 'Starting PostgreSQL and Adminer...'
+        Invoke-Checked 'docker' @('compose', 'up', '-d', '--wait', '--wait-timeout', '120', 'db', 'adminer')
+    } else {
+        Write-Host 'Using SQLite database (no Docker required)...'
+    }
     Set-Location $backend
     Write-Host 'Applying database migrations...'
     Invoke-Checked $python @('-m', 'alembic', 'upgrade', 'head')
@@ -128,9 +138,9 @@ try {
     Wait-Service 'http://127.0.0.1:5173' $web 'Frontend'
 
     Write-Host "`nInformer is ready: http://127.0.0.1:5173"
-    Write-Host 'API health: http://127.0.0.1:8000/api/health | Adminer: http://localhost:8080'
+    Write-Host 'API health: http://127.0.0.1:8000/api/health'
     Write-Host "Logs: $logs"
-    Write-Host 'Press Ctrl+C to stop the API and frontend. Docker services will keep running.'
+    Write-Host 'Press Ctrl+C to stop the API and frontend.'
     while ($true) {
         foreach ($process in $processes) {
             if ($process.HasExited) { throw 'A server stopped unexpectedly. Check the logs.' }

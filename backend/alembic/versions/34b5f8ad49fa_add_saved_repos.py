@@ -28,7 +28,7 @@ def upgrade() -> None:
     sa.Column('language', sa.String(length=100), nullable=True),
     sa.Column('html_url', sa.String(length=500), nullable=False),
     sa.Column('stars', sa.Integer(), nullable=False),
-    sa.Column('saved_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('saved_at', sa.DateTime(timezone=True), server_default=sa.text('CURRENT_TIMESTAMP'), nullable=False),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_saved_repos_repo_full_name'), 'saved_repos', ['repo_full_name'], unique=True)

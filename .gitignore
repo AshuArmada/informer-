@@ -31,3 +31,9 @@ pgdata/
 
 # Logs
 *.log
+
+# Local SQLite & Vercel
+*.db
+*.db-wal
+*.db-shm
+.vercel/

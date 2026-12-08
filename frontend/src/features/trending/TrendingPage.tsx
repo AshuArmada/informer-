@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { XCircle, KeyRound } from 'lucide-react'
+import { XCircle, KeyRound, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -130,9 +130,10 @@ function initialSkeletonCount(): number {
   return 9
 }
 
-export function TrendingPage() {
+export function TrendingPage({ serverless = false }: { serverless?: boolean }) {
   const [data, setData] = useState<TrendingResponse | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   const [selectedLang, setSelectedLang] = useState<string | null>(null)
   const [rankDeltas, setRankDeltas] = useState<Map<string, number>>(new Map())
   const [skeletonCount] = useState(initialSkeletonCount)
@@ -159,7 +160,23 @@ export function TrendingPage() {
     }
   }, [])
 
-  const { status } = useTrendingStream(applyServerData)
+  const { status } = useTrendingStream(applyServerData, { usePolling: serverless })
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      const payload = await api.refreshTrending()
+      applyServerData(payload)
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        title: "Couldn't refresh trending",
+        description: (err as Error).message,
+      })
+    } finally {
+      setRefreshing(false)
+    }
+  }, [applyServerData, toast])
 
   useEffect(() => {
     api
@@ -246,7 +263,21 @@ export function TrendingPage() {
       <PageHeader
         title="Trending"
         description="GitHub repositories ranked by star velocity."
-        actions={<LiveIndicator status={status} updatedAt={data?.updated_at ?? null} />}
+        actions={
+          <div className="flex items-center gap-3">
+            <LiveIndicator status={status} updatedAt={data?.updated_at ?? null} />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="gap-1.5"
+            >
+              <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} />
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </Button>
+          </div>
+        }
       />
 
       {loadError && (

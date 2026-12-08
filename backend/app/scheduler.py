@@ -6,6 +6,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db import async_session_factory
 from app.mailer import send_report_email
 from app.models import ReportLog, ReportSchedule
@@ -59,6 +60,9 @@ def _trigger_for(schedule: ReportSchedule) -> CronTrigger:
 def reschedule(schedule: ReportSchedule) -> None:
     """(Re)configure the report job from the current schedule row. Called on startup
     and whenever the schedule is updated via the API."""
+    if get_settings().is_vercel:
+        logger.info("Serverless mode: saved schedule without starting local APScheduler")
+        return
     if _scheduler.get_job(JOB_ID):
         _scheduler.remove_job(JOB_ID)
     if schedule.enabled and schedule.email:
