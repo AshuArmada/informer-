@@ -30,7 +30,8 @@ class Settings(BaseSettings):
     default_report_email: str | None = None
 
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173",
-                              "http://localhost:4173", "http://127.0.0.1:4173"]
+                              "http://localhost:4173", "http://127.0.0.1:4173",
+                              "http://localhost:3000", "http://127.0.0.1:3000"]
 
     deployment_mode: Literal["auto", "local", "vercel"] = "auto"
     firebase_project_id: str | None = None

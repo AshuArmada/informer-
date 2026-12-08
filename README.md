@@ -225,7 +225,7 @@ See [CLAUDE.md](./CLAUDE.md) for the full data model, API surface, and build mil
 
 ## Deploying to Vercel (with Firebase Google OAuth + SQLite or Postgres)
 
-The repository includes [vercel.json](./vercel.json), [api/index.py](./api/index.py), and [requirements.txt](./requirements.txt) to deploy both the React frontend and FastAPI backend together without Docker.
+The repository includes [vercel.json](./vercel.json) configured with Vercel Services (`frontend` Vite app + `backend` FastAPI service) to deploy both together without Docker.
 
 > **Note on SQLite vs Postgres on Vercel:** If you omit `DATABASE_URL` on Vercel, Informer automatically uses SQLite at `/tmp/informer.db` (zero external database setup). Because Vercel `/tmp` storage is ephemeral and wiped on cold starts, set `GITHUB_TOKEN` and `OPENAI_API_KEY` / `GEMINI_API_KEY` in Vercel env vars (or attach a free **Neon** / **Supabase** `DATABASE_URL` later if you want persistent saved repos and schedules).
 
@@ -251,4 +251,4 @@ The repository includes [vercel.json](./vercel.json), [api/index.py](./api/index
      - `VITE_FIREBASE_AUTH_DOMAIN`
      - `VITE_FIREBASE_PROJECT_ID`
      - `VITE_FIREBASE_APP_ID`
-4. **Deploy:** Push to GitHub and import the repository in Vercel (or run `vercel --prod` with Vercel CLI). Note that local Ollama (`127.0.0.1:11434`) is unreachable from Vercel; use OpenAI or Google Gemini in **Settings -> AI connections**.
+4. **Deploy:** Push to GitHub and import the repository in Vercel (or run `vercel dev` locally / `vercel --prod` with Vercel CLI). Note that local Ollama (`127.0.0.1:11434`) is unreachable from Vercel; use OpenAI or Google Gemini in **Settings -> AI connections**.
