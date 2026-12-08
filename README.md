@@ -218,3 +218,37 @@ informer/
 ```
 
 See [CLAUDE.md](./CLAUDE.md) for the full data model, API surface, and build milestones.
+
+## Running locally without Docker (SQLite)
+
+`backend/.env.example` now defaults to SQLite (`DATABASE_URL=sqlite+aiosqlite:///./informer.db`), so Docker Desktop is optional for local runs. Ensure `backend/.env` has a SQLite `DATABASE_URL` and run `.\start.bat` (or `alembic upgrade head` + `uvicorn`).
+
+## Deploying to Vercel (with Firebase Google OAuth + SQLite or Postgres)
+
+The repository includes [vercel.json](./vercel.json), [api/index.py](./api/index.py), and [requirements.txt](./requirements.txt) to deploy both the React frontend and FastAPI backend together without Docker.
+
+> **Note on SQLite vs Postgres on Vercel:** If you omit `DATABASE_URL` on Vercel, Informer automatically uses SQLite at `/tmp/informer.db` (zero external database setup). Because Vercel `/tmp` storage is ephemeral and wiped on cold starts, set `GITHUB_TOKEN` and `OPENAI_API_KEY` / `GEMINI_API_KEY` in Vercel env vars (or attach a free **Neon** / **Supabase** `DATABASE_URL` later if you want persistent saved repos and schedules).
+
+1. **Create a Firebase project & enable Google Sign-In:**
+   - In the [Firebase Console](https://console.firebase.google.com/), create a project and add a **Web App**.
+   - Under **Authentication -> Sign-in method**, enable **Google**.
+   - Under **Authentication -> Settings -> Authorized domains**, add your Vercel domain (e.g. `your-app.vercel.app`) after deploying.
+2. **Database (optional for Vercel):**
+   - Omit `DATABASE_URL` to use ephemeral SQLite (`/tmp/informer.db`), **or** connect **Neon** / **Supabase** and set `DATABASE_URL` for persistent storage. Tables are created automatically on first request.
+3. **Configure Vercel Environment Variables:**
+   - Backend:
+     - `SECRET_KEY`: Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`)
+     - `DEPLOYMENT_MODE`: `vercel`
+     - `FIREBASE_PROJECT_ID`: your Firebase Project ID
+     - `ALLOWED_EMAILS`: comma-separated Google email(s) permitted to access your instance (e.g. `you@gmail.com`)
+     - `GITHUB_TOKEN`: optional default GitHub PAT (recommended when using ephemeral `/tmp` SQLite)
+     - `OPENAI_API_KEY` / `GEMINI_API_KEY`: optional default AI keys
+     - `DATABASE_URL`: optional Neon/Supabase PostgreSQL connection string (`postgres://...` and `?sslmode=require` are normalized automatically for `asyncpg`)
+     - `CRON_SECRET`: optional random secret if using Vercel Cron on `/api/cron/poll` or `/api/cron/report`
+     - `PUBLIC_APP_URL`: optional custom domain URL (e.g. `https://informer.example.com`)
+   - Frontend (Vite build-time variables):
+     - `VITE_FIREBASE_API_KEY`
+     - `VITE_FIREBASE_AUTH_DOMAIN`
+     - `VITE_FIREBASE_PROJECT_ID`
+     - `VITE_FIREBASE_APP_ID`
+4. **Deploy:** Push to GitHub and import the repository in Vercel (or run `vercel --prod` with Vercel CLI). Note that local Ollama (`127.0.0.1:11434`) is unreachable from Vercel; use OpenAI or Google Gemini in **Settings -> AI connections**.

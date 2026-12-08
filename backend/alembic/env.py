@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from alembic import context
 
 from app.config import get_settings
-from app.db import Base
+from app.db import Base, normalize_database_url
 from app import models  # noqa: F401  (registers models on Base.metadata)
 
 # this is the Alembic Config object, which provides
@@ -21,7 +21,8 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Use DATABASE_URL from our app config (.env) instead of the static value in alembic.ini.
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+_normalized_url, _ = normalize_database_url(get_settings().database_url)
+config.set_main_option("sqlalchemy.url", _normalized_url)
 
 target_metadata = Base.metadata
 

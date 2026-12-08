@@ -26,12 +26,15 @@ class ProviderSettings(Base):
     encrypted_payload: Mapped[str] = mapped_column(Text)
 
 
+_PK_BIGINT = BigInteger().with_variant(Integer, "sqlite")
+
+
 class Snapshot(Base):
     """One polling snapshot of a repo's star count, used to compute trending velocity."""
 
     __tablename__ = "snapshots"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    id: Mapped[int] = mapped_column(_PK_BIGINT, primary_key=True)
     repo_full_name: Mapped[str] = mapped_column(String(255), index=True)
     stars: Mapped[int] = mapped_column(Integer)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -83,7 +86,7 @@ class ReportLog(Base):
 
     __tablename__ = "report_log"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    id: Mapped[int] = mapped_column(_PK_BIGINT, primary_key=True)
     sent_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     email: Mapped[str] = mapped_column(String(255))
     repo_count: Mapped[int] = mapped_column(Integer)

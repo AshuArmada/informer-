@@ -7,6 +7,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models import AppSettings
 from app.security import try_decrypt_token
 from app.github_search import search_requests
@@ -118,9 +119,17 @@ class GitHubClient:
 async def get_github_client(db: AsyncSession) -> GitHubClient:
     result = await db.execute(select(AppSettings).limit(1))
     row = result.scalar_one_or_none()
-    if row is None or not row.github_token_encrypted:
-        raise GitHubTokenNotConfigured()
-    token = try_decrypt_token(row.github_token_encrypted)
-    if token is None:
+    token: str | None = None
+    if row is not None and row.github_token_encrypted is not None:
+        if row.github_token_encrypted == "":
+            raise GitHubTokenNotConfigured()
+        token = try_decrypt_token(row.github_token_encrypted)
+        if token is None:
+            raise GitHubTokenNotConfigured()
+    else:
+        env_token = get_settings().github_token
+        if env_token and env_token.strip():
+            token = env_token.strip()
+    if not token:
         raise GitHubTokenNotConfigured()
     return GitHubClient(token)

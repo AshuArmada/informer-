@@ -1,3 +1,10 @@
+import { getCurrentIdToken } from '@/lib/firebase'
+
+export interface AuthStatus {
+  mode: 'local' | 'vercel'
+  auth_required: boolean
+}
+
 export interface SettingsStatus {
   configured: boolean
   valid: boolean | null
@@ -228,11 +235,18 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const timeout = AbortSignal.timeout(path.endsWith('/advice') ? 660_000 : 90_000)
+  const token = await getCurrentIdToken()
+  const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
   let res: Response
   try {
     res = await fetch(`/api${path}`, {
     ...init,
-    headers: { ...init?.headers, 'Content-Type': 'application/json', 'X-Informer-Request': '1' },
+    headers: {
+      ...init?.headers,
+      ...authHeaders,
+      'Content-Type': 'application/json',
+      'X-Informer-Request': '1',
+    },
     signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
     })
   } catch (error) {
@@ -252,6 +266,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getAuthStatus: () => request<AuthStatus>('/auth/status'),
+  getAuthMe: () => request<{ email: string | null }>('/auth/me'),
   getProviderSettings: () => request<ProviderSettings>('/settings/providers'),
   updateProviderSettings: (settings: Omit<ProviderSettings, 'providers'> & { openai_api_key?: string; gemini_api_key?: string }) =>
     request<ProviderSettings>('/settings/providers', { method: 'PUT', body: JSON.stringify(settings) }),
@@ -278,6 +294,7 @@ export const api = {
   validateSettings: () =>
     request<SettingsStatus>('/settings/validate', { method: 'POST' }),
   getTrending: () => request<TrendingResponse>('/trending'),
+  refreshTrending: () => request<TrendingResponse>('/trending/refresh', { method: 'POST' }),
 
   // Saved repos
   getSaved: () => request<SavedRepo[]>('/saved'),
